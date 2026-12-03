@@ -22,6 +22,40 @@ describe('pa11y-ci (with a sitemap)', () => {
 
 });
 
+describe('pa11y-ci (with a sitemap from the config)', () => {
+
+	before(() => {
+		return global.cliCall([
+			'--config',
+			'{"sitemap":"http://localhost:8090/sitemap.xml"}'
+		]);
+	});
+
+	it('loads the sitemap without the `--sitemap` flag', () => {
+		assert.include(global.lastResult.output, 'http://localhost:8090/passing-1');
+		assert.include(global.lastResult.output, 'http://localhost:8090/failing-1');
+		assert.include(global.lastResult.output, 'http://localhost:8090/excluded');
+	});
+
+});
+
+describe('pa11y-ci (with a sitemap from the config and sitemap options)', () => {
+
+	before(() => {
+		return global.cliCall([
+			'--config',
+			'{"sitemap":"http://localhost:8090/sitemap.xml","sitemapFind":"LOCALHOST","sitemapReplace":"127.0.0.1","sitemapExclude":"EXCLUDED"}'
+		]);
+	});
+
+	it('applies find/replace and exclude from the config', () => {
+		assert.include(global.lastResult.output, 'http://127.0.0.1:8090/passing-1');
+		assert.include(global.lastResult.output, 'http://127.0.0.1:8090/failing-1');
+		assert.doesNotInclude(global.lastResult.output, 'excluded');
+	});
+
+});
+
 describe('pa11y-ci (with a sitemap that can\'t be loaded)', () => {
 
 	before(() => {

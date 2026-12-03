@@ -72,8 +72,8 @@ Promise.resolve()
 		return loadConfig(options.config);
 	})
 	.then(config => {
-		// Load a sitemap based on the `--sitemap` flag
-		if (options.sitemap) {
+		// Load a sitemap from the `--sitemap` flag or the config
+		if (options.sitemap || config.sitemap) {
 			return loadSitemapIntoConfig(options, config);
 		}
 		return config;
@@ -219,20 +219,26 @@ function defaultConfig(config) {
 	return config;
 }
 
+// Return the first value that is neither `undefined` nor `null`
+function firstDefined(...values) {
+	return values.find(value => value !== undefined && value !== null);
+}
+
 // Load a sitemap from a remote URL, parse out the
 // URLs, and add them to an existing config object
 function loadSitemapIntoConfig(program, initialConfig) {
-	const sitemapFind = (
-		program.sitemapFind ?
-			new RegExp(program.sitemapFind, 'gi') :
-			null
+	const sitemapFindPattern = firstDefined(program.sitemapFind, initialConfig.sitemapFind);
+	const sitemapFind = sitemapFindPattern ?
+		new RegExp(sitemapFindPattern, 'gi') :
+		null;
+	const sitemapReplace = firstDefined(program.sitemapReplace, initialConfig.sitemapReplace) || '';
+	const sitemapExcludePattern = firstDefined(
+		program.sitemapExclude,
+		initialConfig.sitemapExclude
 	);
-	const sitemapReplace = program.sitemapReplace || '';
-	const sitemapExclude = (
-		program.sitemapExclude ?
-			new RegExp(program.sitemapExclude, 'gi') :
-			null
-	);
+	const sitemapExclude = sitemapExcludePattern ?
+		new RegExp(sitemapExcludePattern, 'gi') :
+		null;
 
 	function getUrlsFromSitemap(sitemapUrl, config) {
 		return Promise.resolve()
@@ -271,5 +277,6 @@ function loadSitemapIntoConfig(program, initialConfig) {
 			});
 	}
 
-	return getUrlsFromSitemap(program.sitemap, initialConfig);
+	const sitemapUrl = firstDefined(program.sitemap, initialConfig.sitemap);
+	return getUrlsFromSitemap(sitemapUrl, initialConfig);
 }
