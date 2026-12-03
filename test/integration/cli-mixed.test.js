@@ -7,6 +7,8 @@ describe('pa11y-ci (with erroring, failing, and passing URLs)', () => {
 
 	before(() => {
 		return global.cliCall([
+			'-T',
+			'0',
 			'--config',
 			'mixed'
 		]);

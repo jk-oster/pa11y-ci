@@ -7,6 +7,8 @@ describe('pa11y-ci (with a single erroring URL)', () => {
 
 	before(() => {
 		return global.cliCall([
+			'-T',
+			'0',
 			'--config',
 			'erroring-single'
 		]);
@@ -35,6 +37,8 @@ describe('pa11y-ci (with multiple erroring URLs)', () => {
 
 	before(() => {
 		return global.cliCall([
+			'-T',
+			'0',
 			'--config',
 			'erroring-multiple'
 		]);
