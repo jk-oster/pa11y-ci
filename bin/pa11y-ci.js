@@ -22,10 +22,10 @@ const commander = new Command();
 // Here we're using Commander to specify the CLI options
 commander
 	.version(pkg.version)
-	.usage('[options] <paths>')
+	.usage('[options] <paths / urls>')
 	.option(
-		'-c, --config <path>',
-		'the path to a JSON or JavaScript config file'
+		'-c, --config <path / JSON string>',
+		'the path to a JSON or JavaScript config file, or a JSON string'
 	)
 	.option(
 		'-s, --sitemap <url>',
@@ -120,6 +120,11 @@ Promise.resolve()
 //   - js extension (JavaScript)
 //   - json extension (JSON)
 function loadConfig(configPath) {
+	const inlineConfig = parseConfigString(configPath);
+	if (inlineConfig) {
+		return Promise.resolve(defaultConfig(inlineConfig));
+	}
+
 	return new Promise((resolve, reject) => {
 		configPath = resolveConfigPath(configPath);
 		let config;
@@ -127,7 +132,9 @@ function loadConfig(configPath) {
 			config = loadLocalConfigUnmodified(configPath) || loadConfigModule(configPath);
 
 			if (options.config && !config) {
-				return reject(new Error(`The config file "${configPath}" could not be loaded`));
+				return reject(new Error(
+					`The config file / JSON string "${configPath}" could not be loaded`
+				));
 			}
 		} catch (error) {
 			return reject(
@@ -140,6 +147,19 @@ function loadConfig(configPath) {
 			resolve(defaultConfig(loadedConfig || {}));
 		});
 	});
+}
+
+// Parse the config when it is passed as a JSON string rather than a file path
+function parseConfigString(value) {
+	try {
+		const parsedConfig = JSON.parse(value);
+		if (parsedConfig && typeof parsedConfig === 'object' && !Array.isArray(parsedConfig)) {
+			return parsedConfig;
+		}
+	} catch {
+		// Not a JSON string, so load the config from a file path
+	}
+	return null;
 }
 
 // Resolve the config path, and make sure it's

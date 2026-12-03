@@ -151,6 +151,22 @@ describe('pa11y-ci (with a config file that has an absolute path)', () => {
 
 });
 
+describe('pa11y-ci (with a config passed as a JSON string)', () => {
+
+	before(() => {
+		return global.cliCall([
+			'--config',
+			'{"urls":["http://localhost:8090/passing-2"]}'
+		]);
+	});
+
+	it('loads the expected config', () => {
+		assert.include(global.lastResult.output, 'Running Pa11y on 1 URLs');
+		assert.include(global.lastResult.output, 'http://localhost:8090/passing-2');
+	});
+
+});
+
 describe('pa11y-ci (with a config file that has no extension and syntax errors)', () => {
 
 	before(() => {
