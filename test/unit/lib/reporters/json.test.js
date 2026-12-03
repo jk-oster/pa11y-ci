@@ -60,8 +60,13 @@ describe('reporters/json', () => {
 		testWriteJsonToStdout(noFileNameOptions);
 	});
 
-	it('writes JSON to file if fileName option is specified', () => {
-		jsonReporter(fileNameOptions).afterAll(testResults);
+	it('writes JSON to file and the file name to stdout if fileName option is specified', () => {
+		const stdoutWriteStub = sinon.stub(process.stdout, 'write');
+		try {
+			jsonReporter(fileNameOptions).afterAll(testResults);
+		} finally {
+			stdoutWriteStub.restore();
+		}
 
 		sinon.assert.calledOnce(writeFileStub);
 		const fileName = writeFileStub.getCall(0).args[0];
@@ -70,6 +75,12 @@ describe('reporters/json', () => {
 		const fileContents = JSON.parse(writeFileStub.getCall(0).args[1]);
 		assert.equal(fileName, path.resolve(process.cwd(), fileNameOptions.fileName));
 		assert.deepEqual(fileContents, testResultsOutput);
+
+		sinon.assert.calledOnce(stdoutWriteStub);
+		assert.equal(
+			stdoutWriteStub.getCall(0).args[0],
+			`${JSON.stringify(path.resolve(process.cwd(), fileNameOptions.fileName))}\n`
+		);
 	});
 
 	const testDoesNotWriteFile = options => {
@@ -86,8 +97,13 @@ describe('reporters/json', () => {
 		testDoesNotWriteFile(noFileNameOptions);
 	});
 
-	it('does not writes JSON to stdout if fileName option is specified', () => {
-		jsonReporter(fileNameOptions).afterAll(testResults);
+	it('does not write the report JSON to stdout if fileName option is specified', () => {
+		const stdoutWriteStub = sinon.stub(process.stdout, 'write');
+		try {
+			jsonReporter(fileNameOptions).afterAll(testResults);
+		} finally {
+			stdoutWriteStub.restore();
+		}
 
 		sinon.assert.notCalled(consoleLogStub);
 	});

@@ -66,6 +66,9 @@ const urls = globby.sync(commander.args, {
 
 // Start the promise chain to actually run everything
 const options = commander.opts();
+// Whether the built-in JSON reporter already owns stdout, in which case
+// the `--json` flag must not write a second JSON document
+let jsonReporterOwnsStdout = false;
 Promise.resolve()
 	.then(() => {
 		// Load config based on the `--config` flag
@@ -83,34 +86,62 @@ Promise.resolve()
 		if (options.reporter) {
 			config.defaults.reporters = [options.reporter];
 		}
+		jsonReporterOwnsStdout = hasJsonReporter(config.defaults.reporters);
 		// Actually run Pa11y CI
 		return pa11yCi(urls.concat(config.urls || []), config.defaults);
 	})
 	.then(report => {
-		// Output JSON if asked for it
-		if (options.json) {
-			console.log(JSON.stringify(report, (key, value) => {
+		// Output JSON if asked for it, unless the JSON reporter
+		// already wrote the report (or the report file name) to stdout
+		if (options.json && !jsonReporterOwnsStdout) {
+			process.stdout.write(`${JSON.stringify(report, (key, value) => {
 				if (value instanceof Error) {
 					return {
 						message: value.message
 					};
 				}
 				return value;
-			}));
+			})}\n`);
 		}
 		// Decide on an exit code based on whether
 		// errors are below threshold or everything passes
 		if (report.errors >= parseInt(options.threshold, 10) && report.passes < report.total) {
-			process.exit(2);
+			exitProcess(2);
 		} else {
-			process.exit(0);
+			exitProcess(0);
 		}
 	})
 	.catch(error => {
 		// Handle any errors
 		console.error(error.message);
-		process.exit(1);
+		exitProcess(1);
 	});
+
+// Exit once stdout has been flushed. A plain `process.exit` can truncate
+// piped output, and `process.stdout.end` makes later writes throw.
+function exitProcess(code) {
+	process.exitCode = code;
+	process.stdout.write('', () => process.exit(code));
+}
+
+// Whether the built-in JSON reporter is among the configured reporters
+function hasJsonReporter(reporters) {
+	if (!Array.isArray(reporters)) {
+		return false;
+	}
+	const jsonReporterPath = require.resolve('../lib/reporters/json.js');
+	return reporters.some(reporter => {
+		if (Array.isArray(reporter)) {
+			[reporter] = reporter;
+		}
+		if (typeof reporter !== 'string') {
+			return false;
+		}
+		const isLocalJsonReporter = reporter.startsWith('.') &&
+			path.resolve(process.cwd(), reporter) === jsonReporterPath;
+		return reporter === 'json' || reporter === jsonReporterPath || isLocalJsonReporter;
+	});
+}
 
 // This function loads the JSON or JavaScript config
 // file specified by the user. It checks for config
