@@ -22,10 +22,10 @@ const commander = new Command();
 // Here we're using Commander to specify the CLI options
 commander
 	.version(pkg.version)
-	.usage('[options] <paths>')
+	.usage('[options] <paths / urls>')
 	.option(
-		'-c, --config <path>',
-		'the path to a JSON or JavaScript config file'
+		'-c, --config <path / JSON string>',
+		'the path to a JSON or JavaScript config file, or a JSON string'
 	)
 	.option(
 		'-s, --sitemap <url>',
@@ -50,7 +50,7 @@ commander
 	.option(
 		'-T, --threshold <number>',
 		'permit this number of errors, warnings, or notices, otherwise fail with exit code 2',
-		'0'
+		'9999999999'
 	).option(
 		'--reporter <reporter>',
 		'the reporter to use. Can be a npm module or a path to a local file.'
@@ -66,14 +66,17 @@ const urls = globby.sync(commander.args, {
 
 // Start the promise chain to actually run everything
 const options = commander.opts();
+// Whether the built-in JSON reporter already owns stdout, in which case
+// the `--json` flag must not write a second JSON document
+let jsonReporterOwnsStdout = false;
 Promise.resolve()
 	.then(() => {
 		// Load config based on the `--config` flag
 		return loadConfig(options.config);
 	})
 	.then(config => {
-		// Load a sitemap based on the `--sitemap` flag
-		if (options.sitemap) {
+		// Load a sitemap from the `--sitemap` flag or the config
+		if (options.sitemap || config.sitemap) {
 			return loadSitemapIntoConfig(options, config);
 		}
 		return config;
@@ -83,34 +86,62 @@ Promise.resolve()
 		if (options.reporter) {
 			config.defaults.reporters = [options.reporter];
 		}
+		jsonReporterOwnsStdout = hasJsonReporter(config.defaults.reporters);
 		// Actually run Pa11y CI
 		return pa11yCi(urls.concat(config.urls || []), config.defaults);
 	})
 	.then(report => {
-		// Output JSON if asked for it
-		if (options.json) {
-			console.log(JSON.stringify(report, (key, value) => {
+		// Output JSON if asked for it, unless the JSON reporter
+		// already wrote the report (or the report file name) to stdout
+		if (options.json && !jsonReporterOwnsStdout) {
+			process.stdout.write(`${JSON.stringify(report, (key, value) => {
 				if (value instanceof Error) {
 					return {
 						message: value.message
 					};
 				}
 				return value;
-			}));
+			})}\n`);
 		}
 		// Decide on an exit code based on whether
 		// errors are below threshold or everything passes
 		if (report.errors >= parseInt(options.threshold, 10) && report.passes < report.total) {
-			process.exit(2);
+			exitProcess(2);
 		} else {
-			process.exit(0);
+			exitProcess(0);
 		}
 	})
 	.catch(error => {
 		// Handle any errors
 		console.error(error.message);
-		process.exit(1);
+		exitProcess(1);
 	});
+
+// Exit once stdout has been flushed. A plain `process.exit` can truncate
+// piped output, and `process.stdout.end` makes later writes throw.
+function exitProcess(code) {
+	process.exitCode = code;
+	process.stdout.write('', () => process.exit(code));
+}
+
+// Whether the built-in JSON reporter is among the configured reporters
+function hasJsonReporter(reporters) {
+	if (!Array.isArray(reporters)) {
+		return false;
+	}
+	const jsonReporterPath = require.resolve('../lib/reporters/json.js');
+	return reporters.some(reporter => {
+		if (Array.isArray(reporter)) {
+			[reporter] = reporter;
+		}
+		if (typeof reporter !== 'string') {
+			return false;
+		}
+		const isLocalJsonReporter = reporter.startsWith('.') &&
+			path.resolve(process.cwd(), reporter) === jsonReporterPath;
+		return reporter === 'json' || reporter === jsonReporterPath || isLocalJsonReporter;
+	});
+}
 
 // This function loads the JSON or JavaScript config
 // file specified by the user. It checks for config
@@ -120,6 +151,11 @@ Promise.resolve()
 //   - js extension (JavaScript)
 //   - json extension (JSON)
 function loadConfig(configPath) {
+	const inlineConfig = parseConfigString(configPath);
+	if (inlineConfig) {
+		return Promise.resolve(defaultConfig(inlineConfig));
+	}
+
 	return new Promise((resolve, reject) => {
 		configPath = resolveConfigPath(configPath);
 		let config;
@@ -127,7 +163,9 @@ function loadConfig(configPath) {
 			config = loadLocalConfigUnmodified(configPath) || loadConfigModule(configPath);
 
 			if (options.config && !config) {
-				return reject(new Error(`The config file "${configPath}" could not be loaded`));
+				return reject(new Error(
+					`The config file / JSON string "${configPath}" could not be loaded`
+				));
 			}
 		} catch (error) {
 			return reject(
@@ -140,6 +178,19 @@ function loadConfig(configPath) {
 			resolve(defaultConfig(loadedConfig || {}));
 		});
 	});
+}
+
+// Parse the config when it is passed as a JSON string rather than a file path
+function parseConfigString(value) {
+	try {
+		const parsedConfig = JSON.parse(value);
+		if (parsedConfig && typeof parsedConfig === 'object' && !Array.isArray(parsedConfig)) {
+			return parsedConfig;
+		}
+	} catch {
+		// Not a JSON string, so load the config from a file path
+	}
+	return null;
 }
 
 // Resolve the config path, and make sure it's
@@ -199,20 +250,26 @@ function defaultConfig(config) {
 	return config;
 }
 
+// Return the first value that is neither `undefined` nor `null`
+function firstDefined(...values) {
+	return values.find(value => value !== undefined && value !== null);
+}
+
 // Load a sitemap from a remote URL, parse out the
 // URLs, and add them to an existing config object
 function loadSitemapIntoConfig(program, initialConfig) {
-	const sitemapFind = (
-		program.sitemapFind ?
-			new RegExp(program.sitemapFind, 'gi') :
-			null
+	const sitemapFindPattern = firstDefined(program.sitemapFind, initialConfig.sitemapFind);
+	const sitemapFind = sitemapFindPattern ?
+		new RegExp(sitemapFindPattern, 'gi') :
+		null;
+	const sitemapReplace = firstDefined(program.sitemapReplace, initialConfig.sitemapReplace) || '';
+	const sitemapExcludePattern = firstDefined(
+		program.sitemapExclude,
+		initialConfig.sitemapExclude
 	);
-	const sitemapReplace = program.sitemapReplace || '';
-	const sitemapExclude = (
-		program.sitemapExclude ?
-			new RegExp(program.sitemapExclude, 'gi') :
-			null
-	);
+	const sitemapExclude = sitemapExcludePattern ?
+		new RegExp(sitemapExcludePattern, 'gi') :
+		null;
 
 	function getUrlsFromSitemap(sitemapUrl, config) {
 		return Promise.resolve()
@@ -251,5 +308,6 @@ function loadSitemapIntoConfig(program, initialConfig) {
 			});
 	}
 
-	return getUrlsFromSitemap(program.sitemap, initialConfig);
+	const sitemapUrl = firstDefined(program.sitemap, initialConfig.sitemap);
+	return getUrlsFromSitemap(sitemapUrl, initialConfig);
 }

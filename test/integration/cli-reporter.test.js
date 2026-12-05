@@ -53,8 +53,11 @@ describe('pa11y-ci (with json built-in reporter and configuration)', () => {
 	});
 
 
+	it('outputs the report file name to stdout', () => {
+		assert.equal(global.lastResult.stdout, `${JSON.stringify(reportFile)}\n`);
+	});
+
 	it('stores report in a file', () => {
-		assert.equal(global.lastResult.stdout, '');
 		let report;
 
 		assert.ok(fs.existsSync(reportFile));
@@ -69,6 +72,54 @@ describe('pa11y-ci (with json built-in reporter and configuration)', () => {
 
 });
 
+describe('pa11y-ci (with json built-in reporter configured to a file and the `--json` flag set)', () => {
+	const reportFile = path.resolve(__dirname, './mock/config/__output__/results.json');
+	before(() => {
+		return global.cliCall(['--config',
+			'reporters-json', '--json']);
+	});
+
+	after(() => {
+		if (fs.existsSync(reportFile)) {
+			fs.unlinkSync(reportFile);
+		}
+	});
+
+	it('outputs only the report file name as JSON', () => {
+		assert.equal(global.lastResult.stdout, `${JSON.stringify(reportFile)}\n`);
+		assert.doesNotThrow(() => {
+			JSON.parse(global.lastResult.stdout);
+		});
+	});
+
+	it('stores report in a file', () => {
+		const report = JSON.parse(fs.readFileSync(reportFile, 'utf-8'));
+		assert.isObject(report);
+		assert.include(Object.keys(report.results), 'http://localhost:8090/passing-1');
+	});
+
+});
+
+describe('pa11y-ci (with json built-in reporter and the `--json` flag set)', () => {
+	before(() => {
+		return global.cliCall([
+			'--json',
+			'--config',
+			'{"urls":["http://localhost:8090/passing-1"],"defaults":{"reporters":["json"]}}'
+		]);
+	});
+
+	it('outputs a single report as JSON', () => {
+		let report;
+		assert.doesNotThrow(() => {
+			report = JSON.parse(global.lastResult.stdout);
+		});
+		assert.isObject(report);
+		assert.strictEqual(report.total, 1);
+		assert.deepEqual(Object.keys(report.results), ['http://localhost:8090/passing-1']);
+	});
+
+});
 
 describe('pa11y-ci (with custom json reporter configuration)', () => {
 	const reportFile = path.resolve(__dirname, './mock/config/__output__/my-results.json');

@@ -6,6 +6,8 @@ const assert = require('proclaim');
 describe('pa11y-ci (with paths passed as args)', () => {
 	before(() => {
 		return global.cliCall([
+			'-T',
+			'0',
 			'--config',
 			'defaults',
 			'./foo/**/*.html'
